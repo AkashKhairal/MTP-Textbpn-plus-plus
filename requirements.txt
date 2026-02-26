@@ -1,0 +1,11 @@
+opencv-python
+Pillow
+scipy
+easydict
+matplotlib
+shapely
+lxml
+torchvision
+tensorboardX
+tqdm
+scikit-image

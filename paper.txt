@@ -1,0 +1,2247 @@
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+1
+
+Arbitrary Shape Text Detection via Boundary
+Transformer
+
+arXiv:2205.05320v4 [cs.CV] 20 Jun 2023
+
+Shi-Xue Zhang, Chun Yang, Xiaobin Zhu, Xu-Cheng Yin, Senior Member, IEEE
+
+Abstract—In arbitrary shape text detection, locating accurate
+text boundaries is challenging and non-trivial. Existing methods
+often suffer from indirect text boundary modeling or complex
+post-processing. In this paper, we systematically present a unified
+coarse-to-fine framework via boundary learning for arbitrary
+shape text detection, which can accurately and efficiently locate
+text boundaries without post-processing. In our method, we
+explicitly model the text boundary via an innovative iterative boundary transformer in a coarse-to-fine manner. In this
+way, our method can directly gain accurate text boundaries
+and abandon complex post-processing to improve efficiency.
+Specifically, our method mainly consists of a feature extraction
+backbone, a boundary proposal module, and an iteratively
+optimized boundary transformer module. The boundary proposal
+module consisting of multi-layer dilated convolutions will predict
+important prior information (including classification map, distance field, and direction field) for generating coarse boundary
+proposals while guiding the boundary transformer’s optimization.
+The boundary transformer module adopts an encoder-decoder
+structure, in which the encoder is constructed by multi-layer
+transformer blocks with residual connection while the decoder
+is a simple multi-layer perceptron network (MLP). Under the
+guidance of prior information, the boundary transformer module
+will gradually refine the coarse boundary proposals via iterative
+boundary deformation. Furthermore, we propose a novel boundary energy loss (BEL) that introduces an energy minimization
+constraint and an energy monotonically decreasing constraint
+to further optimize and stabilize the learning of boundary
+refinement. Extensive experiments on publicly available and challenging datasets demonstrate the state-of-the-art performance
+and promising efficiency of our method. The code and model
+are available at: https://github.com/GXYM/TextBPN-Puls-Plus.
+Index Terms—Arbitrary shape text detection, boundary proposal, boundary transformer, boundary energy.
+
+I. I NTRODUCTION
+CENE text detection is an essential and fundamental
+task in computer vision as it is an important step in
+various text-related applications, such as text recognition, text
+retrieval, text visual question answering, and online education.
+Benefiting from the rapid development of CNN-based object
+detection and instance segmentation, scene text detection has
+witnessed significant progress and achieved impressive performance for texts of regular shape or aspect ratio. As one of the
+
+S
+
+Corresponding authors: Xiaobin Zhu.
+S. Zhang, X. Zhu, and C. Yang are with the School of Computer and
+Communication Engineering, University of Science and Technology Beijing
+(USTB), Beijing, 100083, China (e-mail: zhangshixue111@163.com; chunyang@ustb.edu.cn; zhuxiaobin@ustb.edu.cn.)
+X. Yin is with the School of Computer and Communication Engineering,
+and Institute of Artificial Intelligence, University of Science and Technology
+Beijing (USTB), also with USTB-EEasyTech Joint Lab of Artificial Intelligence, Beijing, 100083, China (e-mail: xuchengyin@ustb.edu.cn).
+Manuscript received *** **, 2022; revised *** **, 2022.
+
+(a) Coarse boundaries (b) Uniform sampling (c) Refining boundaries
+
+Fig. 1. Illustration of refining text boundaries via boundary transformer. (a)
+Generating coarse text boundaries; (b) Uniform sampling on boundaries; (c)
+Refining coarse text boundaries. The green contours are annotations.
+
+most challenging tasks in text detection, arbitrary shape text
+detection has received ever-increasing interest in both research
+and industrial communities.
+Distinguishing from general object detection with bounding
+boxes, arbitrary shape text detection should explore irregular
+boundaries for each individual text. Connected Component
+(CC) based methods [1], [2] model text instances with sequential components or local boxes. Segmentation-based methods [3], [4] model arbitrary shape text instances at pixel-level
+mask predictions and detect the text boundaries with the edge
+of masks. Both the CC-based and segmentation-based methods
+model text instances from local perspectives (local components
+or pixels) instead of modeling text boundaries directly. Consequently, they tend to neglect the global geometric distribution
+of the overall layout of the text boundary, causing two main
+problems: one problem is that they are sensitive to noise due to
+the homogenous texture within text regions; the other problem
+is that they would rely on complicated and heuristic postprocessings for generating accurate text boundaries.
+Recently, a multiplicity of contour-based solutions [5], [6],
+[7], [8], [9], [10] have been proposed to detect the boundaries of arbitrary shape texts directly and achieve promising
+performance. ABCNet [7] and FCENet [8] respectively model
+text instance contours with Bezier-Curve and Fourier-Curve
+for effectively regressing closed contours via a progressive
+approximation strategy. TextRay [9] proposes a single-shot
+framework in a polar system to predict geometric parameters
+and output simple polygon detections at one pass with the
+NMS post-processing step. Some other methods [5], [6] adopt
+top-down detection frameworks to regress the key points on
+text contours by the ROI operation. As claimed in [10], these
+methods only perceive scene texts with complex geometry
+layouts at one stage, resulting in inaccurate localization.
+However, this is inconsistent with the human visual system
+in which looking more than once is usually required [11].
+Therefore, a coarse-to-fine framework may be more reasonable
+for arbitrary shape text detection. PCR [10] designs a coarse-
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+to-fine pipeline with a progressive contour regression strategy
+based on a top-down detection framework. Specifically, it first
+regresses the global contours of the horizontal proposals to
+the corner points of oriented proposals. Then the contours
+of oriented proposals are iteratively regressed to arbitrarily
+shaped ones by boundary deformation. Although PCR [10]
+achieves promising performance, the efficiency of top-down
+structure always suffers from the too complex pipeline and
+time-consuming NMS process, and the boundary deformation
+network seriously affects the accuracy of boundary detection.
+In this paper, we systematically present a unified coarseto-fine framework via boundary learning for arbitrary shape
+text detection, which can accurately and efficiently locate
+text boundaries without post-processing. In our method, we
+explicitly model the text boundary via an innovative iterative
+boundary transformer in a coarse-to-fine manner. In this way,
+our method can directly generate accurate text boundaries
+and abandon complex post-processing to improve efficiency.
+Specifically, our method mainly consists of a feature extraction
+backbone, a boundary proposal module, and an iteratively
+optimized boundary transformer module. The boundary proposal module consisting of multi-layer dilated convolutions
+will compute important prior information (including classification map, distance field, and direction field) for generating coarse boundary proposals while guiding the boundary
+transformer’s optimization. As shown in Fig. 1 (a) and (c),
+the coarse boundary proposals can roughly locate texts and
+separate neighboring texts because they are always slimmer
+than their boundary annotations. To refine the coarse proposals,
+we propose a boundary transformer module to regress pervertex offsets from coarse boundary proposal to actual text
+boundary, as shown in Fig. 1 (c). The boundary transformer
+module adopts an encoder-decoder structure, in which multilayer transformer blocks construct the encoder with residual
+connection, and the decoder is a simple multi-layer perceptron
+network (MLP). Under the guidance of prior information, the
+boundary transformer module will gradually refine the coarse
+boundary proposals via iterative boundary deformation. In
+addition, we propose a novel boundary energy loss (BEL),
+consisting of an energy minimization constraint and an energy
+monotonically decreasing constraint, to further optimize and
+stabilize the learning of boundary refinement.
+The presented work is an extended version to our preliminary conference version TexBPN [12], and it involves
+the following features: i) We systematically present a unified
+coarse-to-fine framework via boundary learning for arbitrary
+shape text detection. ii) We propose a powerful yet efficient
+boundary transformer module for boundary deformation. The
+boundary transformer module has a stronger long-distance
+relationship modeling ability, which makes it more robust to
+changes in the number of control points. iii) We propose a
+novel boundary energy loss (BEL) for optimizing network
+training. Using the point matching loss and boundary energy
+loss together will further stabilize the learning of boundary
+deformation and improve the robustness to noise in training.
+iv) We additionally adopt the lightweight backbone network
+(ResNet-18) and enhanced backbone network (ResNet-50 with
+deformable convolution) to verify the state-of-the-art per-
+
+2
+
+formance and promising efficiency of our method. v) We
+conduct experiments on additional two new larger datasets
+(i.e., ICDAR-ArT and ICDAR-MLT2017) to further verify the
+performance. We also add more exploration experiments and
+intuitive comparisons.
+In summary, our main contributions in this paper are summarized into four-fold:
+• We systematically present a unified coarse-to-fine framework via boundary learning for arbitrary shape text detection, which can accurately and efficiently locate text
+boundaries without post-processing.
+• We propose an innovative boundary transformer module
+to adaptively and gradually refine coarse text boundaries
+in an iterative manner.
+• We propose a novel boundary energy loss (BEL) to
+further optimize and stabilize the learning of iterative
+boundary refinement.
+• Extensive experiments on publicly available datasets
+demonstrate the state-of-the-art performance and promising efficiency of our method.
+The rest of the paper is organized as follows: Section II
+overviews the related work. Section III elaborates on our work.
+In Section IV, we demonstrate some experimental results and
+analysis. Finally, we conclude our work in Section V.
+II. R ELATED W ORK
+A. Regression-based Methods
+The regression-based methods [13], [14], [15], [16], [11],
+[17], [18], [19] always modify box-regression based object
+detection frameworks with word-level and line-level prior
+knowledge for text instance. However, scene texts often suffer
+from arbitrary orientation with various aspect ratios. To address this problem, TextBoxes [20] and TextBoxes++ [14] use
+a series of anchors with different aspect ratios for covering
+texts with varied lengths. Different from these anchor-based
+methods, anchor-free methods (e.g., EAST [16], MOST [21],
+and DDR [22]) directly regress the offsets from boundaries or
+vertexes to the current point for detecting texts. LOMO [11]
+introduces an iterative refinement module to iteratively refine
+the text localization of a direct regression based on bounding
+box proposals. HAM [17] designs a hidden anchor mechanism
+to integrate the advantages of the anchor-based method into the
+anchor-free method. Although regression-based methods have
+achieved good performance in quadrilateral text detection, they
+often can’t well adapt to arbitrary shape text detection.
+B. Connected Component-based Methods
+The Connected Component (CC) based methods [23], [24],
+[1], [25], [2] usually detect individual text parts or characters
+firstly, followed by a link or group post-processing procedure
+for generating final texts. SegLink++ [24] adopts instanceaware component grouping with the minimum spanning tree
+to achieve arbitrary shape text detection. CRAFT [25] detects character-level text and explores the affinity between
+characters to achieve the final detection. TextDragon [26]
+simply groups the detected local text region by their geometric relations. Zhang et al. [2] adopted CNN to predict the
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+3
+
+Fig. 2. (a) Framework of our method. Our framework consists of three parts: feature extraction, generating coarse boundary, and refining text boundary. (b)
+The structure of the boundary proposal module. (c) The structure of the boundary transformer module.
+
+geometry attributes of text components and introduced Graph
+Convolutional Network (GCN) to learn and infer the linkage
+relationships between different text components. Although the
+flexible representation of CC-based methods is more adapted
+to arbitrary shape text detection, the detection performance and
+efficiency usually suffer from the complex post-processing for
+text components clustering.
+C. Segmentation-based Methods
+The segmentation-based methods [27], [28], [3], [4], [29],
+[30], [31], [32] are mainly inspired by semantic segmentation and achieve text detection by implicitly encoding text
+instances with pixel masks. In PSENet [27], a progressive
+scale expansion algorithm is applied to expand the pre-defined
+kernels for fusing different-scale segmentation maps. PAN [3]
+and LSAE [33] pull the pixel embedding of the same text
+and push the pixel embedding of different text by learning
+the embedding vectors of pixels. TextField [28] adopts a deep
+direction field to link neighbor pixels and generate candidate
+text instances. DB [4] simplifies the post-processing of text
+detection in a segmentation network with differentiable binarization. In these methods, segmentation accuracy significantly
+determines the quality of detected boundaries.
+D. Contour-based methods
+Contour-based [5], [6], [7], [8], [9], [10] try to directly
+model the text boundary for detecting the arbitrary shape text.
+ABCNet [7] and FCENet [8] model text instance contours
+with curve modeling (Bezier-Curve and Fourier-Curve), which
+can fit any closed contour with progressive approximation.
+TextRay [9] formulates the text contours in the polar system
+and proposes a single-shot anchor-free framework to predict
+geometric parameters and output simple polygon detections.
+PCR [10] proposes a progressive contour regression approach
+based top-down detection framework to detect arbitrary-shape
+scene texts. Similar to PCR [10], some other methods [5], [6]
+
+Fig. 3. Architecture of our backbone for feature extraction. Fs denotes the
+shared features and Fp denotes the prior information (i.e., classification map,
+distance field, and direction field).
+
+also adopt a top-down detection framework, which regresses
+the key points on text contours within the text proposals.
+Compared with segmentation-based methods, there is still
+much space for exploration in performance and speed.
+III. P ROPOSED M ETHOD
+A. Overview
+As illustrated in Fig. 2, our method presents a unified
+coarse-to-fine framework, which mainly consists of a feature
+extraction backbone, a boundary proposal module, and an
+iteratively optimized boundary transformer module. The architecture of our backbone for feature extraction is illustrated
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+4
+
+Fig. 4. Illustration of boundary proposal generation. We firstly generate candidate boundary proposals by applying a threshold (thd ) to binarize the distance
+field, and then filter the candidate boundary proposals with a low confidence score.
+
+in Fig. 3. To preserve spatial resolution and take full advantage
+of multi-level information, we exploit a multi-level feature
+fusion strategy (similar to FPN [34]). The boundary proposal
+module composed of multi-layer dilated convolutions uses
+the shared features for performing text pixels classification,
+generating the distance field and direction field [28]. Then,
+we use this information to produce coarse boundary proposals. Each boundary proposal consists of N control points,
+representing a possible text instance. For refining the coarse
+proposals, we perform iterative boundary deformation with a
+boundary transformer module to refine text boundaries under
+the guidance of prior information.
+
+with (0, 0). The unit vector V(pi ) directly encodes the approximate relative location of pi inside T meanwhile highlighting
+the boundary between adjacent text instances [28]. In addition,
+it provides direction information for boundary deformation.
+For boundary deformation, the relative position distance
+information is as important as the direction information. In
+this work, the distance field map (D) is a normalized distance
+map, and the normalized distance of the text pixel pi to nearest
+pixel bi on the text boundary is defined as
+ −−→
+
+ pi bi /L, pi ∈ T
+(2)
+D(pi ) =
+
+
+0,
+pi ̸∈ T
+
+B. Boundary Proposal
+
+For the non-text area (pi ̸∈ T ), we represent the distance of
+those pixels with 0. L represents the scale of text instance T
+where the pixel pi is located, and is defined as
+
+The boundary proposal module consists of multi-layer dilated convolutions, including two 3×3 convolution layers with
+different dilation rates and one 1 × 1 convolution layer, as
+shown in Fig. 2 (b). It will use the shared features extracted
+from the backbone network to generate a classification map,
+distance field map, and direction field map.
+Similar to other text detection methods [16], [1], [2], the
+classification map contains the classification confidence of
+each pixel (text/non-text). As in [28], [35], the direction field
+map (V ) consists of a two-dimensional unit vector (⃗x, ⃗y ),
+which indicates the direction of each text pixel inside the
+boundary to its nearest pixel on the boundary (pixel-toboundary). For each pixel pi inside a text instance T , we
+will find its nearest pixel bi on the text boundary. Then, a
+two-dimensional unit vector V(Pi ) that points away from the
+text pixel pi to bi can be formulated as
+ −−→ −−→
+
+ pi bi / pi bi , pi ∈ T
+V(pi ) =
+(1)
+
+
+(0, 0),
+pi ̸∈ T
+−−→
+where bi pi represents the distance between bi and text pixel
+pi . For the non-text area (pi ̸∈ T ), we represent those pixels
+
+−→
+L = max({ −
+pi bi pi ∈ T })
+
+(3)
+
+where L is maximum distance of the text pixel pi to the
+nearest boundary pixel bi in text instance T . D(pi ) can
+directly encodes the relative distance of pi inside T and further highlights the boundary between adjacent text instances.
+Besides, it provides relative distance information for boundary
+deformation.
+With the distance field map (D), we firstly generate candidate boundary proposals by applying a threshold (thd ) to
+binarize the distance field, as shown in Fig. 4 (b). However,
+these candidate boundary proposals inevitably contain false
+detections. Hence, we calculate the confidence score (ths ) for
+every candidate boundary proposal according to the classification map. Finally, we gain the coarse boundary proposals
+by removing candidate proposals with low confidence scores
+(ths ), as shown in Fig. 4 (c) and (d).
+C. Boundary Transformer
+In our method, we perform arbitrary shape text detection by
+transforming the coarse boundary proposals to accurate text
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+5
+
+boundaries. Specifically, we learn to predict per-vertex offsets
+pointing to the text boundary based on the coarse boundary
+proposals in an iterative manner. For each coarse boundary
+proposal represented as a closed polygon, we will uniformly
+sample N control points for facilitating batch processing, as
+shown in Fig. 1. The sequence of these control points not only
+contains sequence context but also contains topological context
+(e.g., shape and spatial distribution). To fully utilize and
+excavate these two contexts for refining coarse text boundaries,
+we propose a boundary transformer module to efficiently
+perform feature learning and predict accurate per-vertex offsets
+pointing to the text boundary.
+Let ci = [xi , yi ]T denote the location of the i-th control
+point, and P = {c0 , ..., ci , ..., cN −1 } be the set of all control
+points. For a boundary proposal with N control points, we first
+construct feature vectors for each control point. The input feature fi for a control point ci is a concatenation of 32-D shared
+features Fs and 4-D prior features Fp (e.g., classification map,
+distance field, and direction field). Therefore, the features of a
+control point are extracted from the corresponding location in
+F : fi = concat{Fs (xi , yi ), Fp (xi , yi )}. Here, Fs (xi , yi ) and
+Fp (xi , yi ) are computed by bilinear interpolation.
+After obtaining the feature matrix of the boundary proposal,
+a novel boundary transformer module is adopted to efficiently
+perform feature learning and refine the coarse boundary proposals iteratively. The boundary transformer module adopts
+an encoder-decoder structure, in which the encoder consists
+of three layers with transformer blocks equipped with residual
+connections, and the decoder is a simple multi-layer perceptron
+network (MLP), as shown in Fig. 2 (c). The encoder will
+encode the feature map (B × N × 36) of boundary proposals
+into an embedded feature map (B × N × 128). Each encoder
+layer can be formulated as
+′
+
+X = X ⊕ T ransBlock(X)
+
+Fig. 5. Illustration of the energy field. In our method, we regard the distance
+field as our energy field. Therefore, the energy of text pixels is always greater
+than 0, and the energy of background pixels is 0. The maximum energy value
+is 1 for each text instance. Boundary deformation aims to search the circle of
+pixels with the lowest energy in the text. The red dotted line denotes a coarse
+boundary proposal.
+
+boundaries, we perform boundary deformation iteratively with
+the boundary transformer module, as shown in Fig. 2. Notably,
+the per-vertex predicted offsets are limited to no more than 16pixel distance in each iteration for ensuring the convergence
+of model training.
+D. Boundary Energy Loss
+Inspired by the active contour model [36], we propose a
+novel boundary energy loss (LE ) to minimize boundary energy
+for further optimizing and stabilizing the learning of boundary
+deformation. The boundary energy loss includes an energy
+minimization constraint (Lbe ) for individual boundary deformation and an energy monotonically decreasing constraint
+(Lie ) for boundary iterative refinement. Hence, the boundary
+energy loss (LE ) is the sum of Lbe and Lie , as
+LE = Lbe + Lie ,
+
+(4)
+
+where X (size: N ×C) denotes the feature matrix of boundary
+proposal; “⊕” refers to the add operation. Each transformer
+block has a standard architecture and consists of a multi-head
+self-attention and a multi-layer perceptron network (MLP), as
+shown in Fig. 2 (c). In our method, we need to learn relative
+per-vertex offset, so the absolute position encodings based on
+the pixel position in an image or the sequence order of the
+control point in the boundary proposal are unnecessary. Our
+extensive experiments also indicate that position encodings can
+not improve the accuracy of detected boundaries. Therefore,
+we remove position encodings in our boundary transformer.
+The decoder of our boundary transformer module consists
+of a three-layer perceptron network together with 1 × 1
+convolutions activated by ReLU. It will learn to predict offsets
+(Y ) between control points and target points. Mathematically,
+the prediction of offsets Y can be expressed as
+′′′
+
+Y = Decoder(Conv1×1 (X)||X )
+
+(5)
+
+where Conv1×1 denotes one-layer 1 × 1 convolution layers
+with 128 dimensions; operator || represents matrix concatena′′′
+tion along the feature dimension; X represents the feature
+map after three encoder layers; Y is the sequence of the
+per-vertex offsets for boundary proposals. To refine the text
+
+(6)
+
+To avoid additional parameters, in our method, we regard
+the distance field as our energy field, as shown in Fig. 5.
+Therefore, the energy of the control point ci is equal to its
+corresponding distance value in the distance field, i.e. E(ci ) =
+D(ci ). The energy of a boundary is defined as the sum of the
+energy of all control points in the boundary, as
+E(P) =
+
+N
+X
+
+E(ci ),
+
+(7)
+
+i=1
+
+The energy minimization constraint (Lbe ) enforces the
+boundary optimization along the energy-decreasing direction
+in training. Lbe is defined as
+Lbe =
+
+N
+1X
+1 XX
+E(P) =
+E(ci ),
+T
+T
+i=1
+P∈T
+
+(8)
+
+P ∈T
+
+The energy monotonically decreasing constraint (Lie ) the
+energy value of the predicted boundary related to the current
+iteration to be lower than the previous one, thus forcing the
+prediction to higher accuracy. The Lie is defined as
+1X
+Lie =
+max(0, E(P)i − E(P)i−1 ),
+(9)
+T
+P∈T
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+6
+
+where E(P)i denotes the energy value of the predicted boundary related to the current iteration and E(P)i−1 denotes the
+energy value of predicted boundary related to the previous
+iteration. E(P)0 is the energy value of boundary proposal.
+E. Optimization
+The total loss L of our method can be formulated as
+L = LBP +
+
+λ ∗ LBT
+,
+1 + e(i−eps)/eps
+
+(10)
+
+where LBP is the loss for the boundary proposal, and LBT
+is the loss for the adaptive boundary transformer; eps denotes
+the maximum epoch of training, and i denote the i-th epoch
+in training. In our experiments, λ is set to 0.1. In Eq. 10, LBP
+is computed as
+LBP = Lcls + α ∗ LD + β ∗ LV ,
+
+(11)
+
+where Lcls is a cross-entropy loss for pixels classification, and
+LD is a L2 loss for distance field. OHEM [37] is adopted for
+LD in which the ratio between the negatives and positives is
+set to 3:1. To balance the losses in LBP , the weights α is
+set to 3 and the weights β is set to 0.5. Similar to [35], LV
+consists of L2 -norm distance and angle distance for direction
+field V:
+X
+1X
+(1 − cos(Vp , V̂p )), (12)
+LV =
+w(p)∥Vp − V̂p ∥2 +
+T
+p∈Ω
+
+p∈T
+
+where
+p Ω represents the image domain; the weight (w(p) =
+1/ |GTp |) at pixel p is proportional to the inverse square
+root of the size of ground truth segment GTp containing p.
+LBT consists of a point matching loss LP and a boundary
+energy loss LE . In our method, the text boundary will be iteratively refined. Hence, the total loss of boundary transformer
+( LBT ) is computed as
+m
+
+LBT
+
+1 X
+=
+(LE (i) + LP (i)),
+m i=1
+
+(13)
+
+where m denotes the number of iteration; LP (i) and LE (i)
+donate the point matching loss and boundary energy loss in
+i-th iteration, respectively.
+In our method, the predictions (P = {c0 , ..., ci , ..., cN −1 })
+and ground-truths (P̂ = {ĉ0 , ..., ĉi , ..., ĉN −1 }) of control point
+have equal size and same order (counter-clockwise). Similar
+to [38], the matching loss for P and P̂ is defined as
+L(P, P̂) =
+
+min
+
+j∈[1··· ,N ]
+
+N
+X
+
+smoothL1 (ci , ĉ(j+i)%N ),
+
+(14)
+
+i=1
+
+where N is the number of control points. Hence, the point
+matching loss (LP ) is defined as
+1X
+L(P, P̂),
+(15)
+LP =
+T
+p∈T
+
+where T represents all text instances in an image; P represents
+the control point set for a text instance T (T ∈ T).
+
+IV. E XPERIMENTS
+A. Datasets
+Total-Text: It consists of 1, 255 training and 300 complex testing images, including horizontal, multi-oriented, and curved
+text with polygon and word-level annotations.
+CTW-1500: It consists of 1, 000 training and 500 testing
+images, and curved text instances are annotated by polygons
+with 14 vertices.
+MSRA-TD500: It consists of 500 training and 200 testing
+images, including English and Chinese texts, containing multilingual long texts with multi-orientations.
+ICDAR-ArT: It is a large-scale multi-lingual arbitrary-shape
+scene text detection dataset, including 5,603 training images
+and 4,563 testing images. The text regions are annotated by
+the polygons with an adaptive number of key points.
+ICDAR-MLT17: It consists of 7, 200 training images, 1, 800
+validation images, and 9, 000 test images with multi-lingual
+(9 languages) texts annotated by quadrangle.
+SynthText: It contains 800k synthetic images generated by
+blending natural images with artificial text, which are all wordlevel annotated.
+B. Implementation Details
+The ResNet [39] is adopted as a backbone. In our experiments, we randomly crop the text region and resize them to
+640 × 640 for training the model with 660 epochs (except
+MSRA-TD500 with 1200 epochs). The mini-batch is set
+to 12 for “ResNet-50-1s”, and 48 for “ResNet-18-4s”. The
+Adam [40] is applied as our optimizer. Without pre-training,
+the initial learning rate is set to 0.001 and decayed by 0.9
+after every 50 epochs. In some experiments, we fine-tune
+our models on the ICDAR-MLT17 model for more fair and
+comprehensive comparisons. In fine-tuning, the initial learning
+rate is 0.0001 and will be decayed by 0.9 after every 50
+epochs. The data augmentation includes random rotation with
+an angle (sampled by Gaussian distribution in (−30◦ , 30◦ )),
+random cropping, and random flipping. In inference, we keep
+the aspect ratio of test images, then resize and pad them
+into the same size for testing. The code is implemented with
+PyTorch 1.7 and Python 3. Training is performed on a single
+GPU (RTX-3090), and testing is performed on a single GPU
+(GeForce RTX-2080) with Intel Xeon Silver 4108 CPU @
+1.80GHz.
+Notably, “Ext” denotes extra data is used for pre-training,
+“Syn” denotes SynthText, “MLT” denotes ICDAR-MLT17,
+“MLT+ ” denotes ICDAR-MLT17 together with extra datasets,
+“ArT− ” denotes it selects dataset from ICDAR-ArT (excluding
+the test set of Total-Text or CTW-1500). “R”, “P”, and “F”
+represent Recall, Precision, and F-measure, respectively. For
+a fair comparison of detection speed, similar to DB [4], the
+speed is evaluated by performing a testing image 50 times to
+exclude extra IO time.
+C. Exploration Experiment
+In exploration experiments, we only train the model on
+corresponding real-world datasets by 660 epochs without any
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+7
+
+TABLE I
+A BLATION EXPERIMENTS FOR DEFORMATION MODEL ON T OTAL -T EXT AND CTW-1500. T HE BEST SCORE IS HIGHLIGHTED IN BOLD .
+Methods
+Fully connected networks (FC)
+Recurrent neural network (RNN)
+Circular convolution network (CCN)
+Graph convolution network (GCN)
+Adaptive deformation (AD)
+Boundary transformer (BT)
+Boundary transformer (BT)+BEL
+
+Recall
+81.56
+83.31
+82.80
+82.74
+83.30
+83.88
+85.29
+
+Total-Text
+Precision
+F-measure
+90.16
+87.71
+89.73
+89.94
+90.76
+90.81
+89.86
+
+pre-training. Adam [40] is adopted as the optimizer with an
+initial learning rate of 0.001. The other training settings are
+identical to the fine-tuning process in Sec IV-B. During testing,
+we set both sides of the image in the range of (640, 1024)
+while keeping its aspect ratio. Then, we pad the test images
+to 1024×1024 and send them to the network for processing.
+In all exploration experiments, We use a fixed threshold on the
+same dataset, i.e., Total-Text (thd =0.3, ths =0.85) and CTW1500 (thd =0.35, ths =0.825). The number of iterations is set
+to 3 by default in our experiments.
+Effectiveness of boundary transformer module. To verify
+the effectiveness of the proposed boundary transformer module, we conducted some exploration experiments on Total-Text
+and CTW-1500. Unless BEL is specially marked, the boundary
+energy loss (BEL) is not used during training. For a fair
+comparison, we use the same encoder with a three layers MLP
+activated by Relu. Then, we conduct a comparative experiment with boundary deformation module, i.e., fully connected
+networks (FC), recurrent neural network (RNN), circular
+convolution network (CCN) [41], graph convolution network
+(GCN), and adaptive deformation (AD) module, to compare
+its performance with the proposed boundary transformer (BT)
+module. As listed in Tab. I, our boundary transformer module
+achieves the best performance compared with the other five
+methods both on Total-Text and CTW-1500. Specifically, the
+boundary transformer module respectively achieves performance improvement by 1.02% in terms of F-measure on
+Total-Text and by 1.08% in terms of F-measure on CTW1500 against GCN. Compared with the adaptive deformation
+module [12], the proposed boundary transformer (BT) also
+achieved consistent performance improvement on Total-Text
+and CTW-1500. Especially our boundary transformer module
+respectively outperforms the adaptive deformation module by
+0.58% on Total-Text, and 0.5% on CTW-1500 in terms of
+recall. In addition, our boundary transformer can achieve
+promising efficiency due to its lightweight design.
+Influence of control point number (N ). Here, we conduct
+experiments without the help of boundary energy loss to verify
+the influence of the different control point numbers (N ). The
+control point number will range from 8 to 32 with an interval
+of 4. As shown in Fig. 6, we can find that the score of Fmeasure grows rapidly with the increase of the control point
+number in the low range. Especially, too few control points
+will cause great degradation of performance. This is because
+the detection boundary often can’t correctly cover the whole
+
+85.65
+85.93
+86.13
+86.19
+86.87
+87.21
+87.52
+
+FPS
+
+Recall
+
+9.5
+11.2
+9.3
+10.4
+10.6
+12.3
+12.0
+
+78.32
+81.26
+80.35
+80.31
+80.57
+81.07
+81.12
+
+CTW-1500
+Precision
+F-measure
+85.03
+86.00
+84.88
+86.12
+87.66
+87.58
+88.08
+
+81.54
+83.56
+82.55
+83.12
+83.97
+84.20
+84.46
+
+FPS
+11.1
+12.2
+10.9
+11.9
+12.1
+14.7
+14.7
+
+Fig. 6. Experimental results of the control point number (N). The blue solid
+line represents the experimental results of the boundary transformer (BT) on
+Total-Text, and the blue dotted line represents the experimental results of
+the adaptive deformation (AD) on Total-Text. The green solid line represents
+the experimental results of the boundary transformer (BT) on CWT-1500,
+and the green dotted line represents the experimental results of the adaptive
+deformation (AD) on CWT-1500.
+
+text when the control number is too small. When N reaches
+a relatively high value (e.g., 20), the detection performance
+of the proposed boundary transformer tends to be stable on
+both Total-Text (87%+ F-measure) and CTW-1500 (84%+
+F-measure). In contrast, the detection performance of the
+adaptive deformation module [12] tends to drop. The increase
+of the control point number means that the sampling spacing is
+reduced and the adjacent control points are closer in the image.
+However, the adaptive deformation module that combines
+the GCN and RNN adopts a fixed adjacency matrix, which
+will make its receptive field smaller while the control points
+become dense. Hence, the proposed boundary transformer
+based on the transformer network has more advantages than
+the adaptive deformation module for long sequence learning
+and modeling during boundary deformation. In our other
+experiments, we set the number of control points to 20 to
+balance the detection performance and computation cost.
+Influence of prior information. We conduct ablation studies
+on Total-Text to verify the influence of prior information (i.e.,
+classification map (Cls), distance field (Dis), and direction
+field (Dir)). For a fair comparison, boundary energy loss
+(BEL) is also not used in training. The detailed results are
+listed in Tab. II. According to Tab. II, the performance of
+both our method (BT)and the adaptive deformation module
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+(a) coarse boundary proposals
+
+8
+
+(b) iter 1
+
+(c) iter 2
+
+(d) iter 3
+
+Fig. 7. Visual results of different iterations. The blue contours are coarse boundary proposals, and the red contours are detection boundaries after iterative
+boundary transformer.
+TABLE II
+A BLATION STUDY FOR CLASSIFICATION MAP ( CLS ), DISTANCE FIELD
+( DIS ), AND DIRECTION FIELD ( DIR ) ON T OTAL -T EXT.
+
+TABLE IV
+A BLATION STUDY FOR BOUNDARY ENERGY LOSS (BLE) ON T OTAL -T EXT.
+Methods
+
+AD
+
+BT
+
+Cls
+✓
+✓
+✓
+
+Dis
+×
+✓
+✓
+
+Dir
+×
+×
+✓
+
+Recall
+76.96
+81.97
+83.30
+
+Precision
+83.01
+88.95
+90.76
+
+F-measure
+79.87
+85.32
+86.87
+
+✓
+✓
+✓
+
+×
+✓
+✓
+
+×
+×
+✓
+
+77.11
+82.37
+83.88
+
+82.55
+89.59
+90.81
+
+79.74
+85.83
+87.21
+
+TABLE III
+E XPERIMENTAL RESULTS OF DIFFERENT ITERATIONS ON CTW-1500.
+Methods
+AD
+BT
+BT(+BEL)
+
+Iter. 1
+F
+FPS
+82.24 13.7
+82.72 16.0
+83.34 15.8
+
+Iter. 2
+F
+FPS
+83.33 12.8
+83.63 15.3
+83.95 15.2
+
+Iter. 3
+F
+FPS
+83.97 12.1
+84.20 14.7
+84.46 14.7
+
+Iter. 4
+F
+FPS
+84.06 11.6
+84.30 14.0
+84.60 14.0
+
+(AD) are unsatisfactory when prior information only includes
+the classification map. This is because the classification map
+can’t avoid the adhesion of adjacent text, and the information
+contained is is insufficient for boundary deformation. When
+the distance field is introduced, the performance will be
+improved significantly. Specifically, the F-measure is improved
+by 5.45% for AD and 6.09% for BT. The direction field also
+can bring 1.55% for AD and 1.38% for BT in terms of Fmeasure. In addition, the improvement of recall brought by
+the direction field is more obvious (1.51% for BT and 1.33%
+for AD). It indicates that the direction field positively affects
+the expansion of boundary proposals.
+Influence of iteration number. To fully validate the influence
+of iteration number, we visualize the intermediate results and
+further compare the detection performance with different inference iterations. As shown in Fig. 7, the detection boundaries
+become more accurate along with the increase of iterations.
+As listed in Tab. III, with the increase in the number of
+iterations, the detection performance is gradually improved,
+but the inference speed drops gradually. When the number of
+iterations increases from 3 to 4, the performance improvement
+is not very obvious. Considering the balance of efficiency
+
+BT
+
+Dir
+×
+✓
+×
+✓
+
+BEL
+×
+×
+✓
+✓
+
+Recall
+82.37
+83.88
+84.59
+85.29
+
+Precision
+89.59
+90.81
+89.82
+89.86
+
+F-measure
+85.83
+87.21
+87.13
+87.52
+
+  
+  
+
+ ) U H T X H Q F \
+
+Methods
+
+  
+  
+
+  
+
+  
+  
+
+  
+  
+
+  
+ 
+
+ 
+ >         >         >         >         >       
+
+  D   % 7  Z L W K R X W  % ( /
+
+ 
+
+ >         >         >         >         >       
+
+  E   % 7  Z L W K  % ( /
+
+Fig. 8. The frequency distribution histogram of detection performance (Fmeasure) with or without BEL in training.
+
+and performance, the number of iterations is set to 3 by
+default in our experiments. Compared with AD, BT has better
+detection performance in all iterations. In addition, BEL can
+bring significant improvement in detection performance with
+fewer iterations. By referring to Tab. III, we observe that each
+additional iteration using BT incurs a cost of merely 2.5 ms,
+while the backbone consumes around 60 ms. Hence, even
+after iterating three times, the total time required is only 7.5
+ms, which is significantly lower than the time needed for the
+complicated post-processing of other methods like PSENet or
+TextPMs. Specifically, the post-processing in PSENet [27] and
+TextPMs [42] takes roughly 75 ms. Therefore, our iterative
+refinement is remarkably more efficient compared to these
+post-processing methods.
+Influence of boundary energy loss (BEL). We conduct
+ablation studies on Total-Text to verify the effectiveness of
+our BEL. As listed in Tab. IV, our method achieves the best
+performance by using both the direction field and boundary
+energy loss. BEL can enforce boundary optimization along the
+energy-decreasing direction in training. However, the direction
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+(a) Total-Text
+
+Fig. 9.
+
+9
+
+(b) CTW-1500
+
+(c) MSRA-TD500
+
+(d) ICDAR-ArT
+
+Visual experimental results. The blue contours are boundary proposals, and the red contours are the detection boundaries.
+
+TABLE V
+E XPERIMENTAL RESULTS ON T OTAL -T EXT FOR DIFFERENT RESOLUTION
+OF FEATURE MAP F . “R ES 50” DENOTES USING R ES N ET-50 AS A
+BACKBONE , AND “R ES 18” DENOTES USING R ES N ET-18 AS A BACKBONE .
+Resolution
+
+Recall
+
+Precision
+
+F-measures
+
+FPS
+
+Res18 (1s)
+Res18 (2s)
+Res18 (4s)
+
+83.68
+83.27
+79.55
+
+89.99
+89.04
+90.38
+
+86.72
+86.06
+84.62
+
+16.0
+25.2
+32.5
+
+Res50 (1s)
+Res50 (4s)
+
+85.29
+80.00
+
+89.86
+88.98
+
+87.52
+84.25
+
+12.0
+23.3
+
+of the energy decreasing is also the direction indicated by the
+direction field. Therefore, using BEL alone can also bring
+significant performance improvement (1.3% in terms of Fmeasure), especially in terms of recall (2.22%). In addition,
+BEL can improve the stability of training results. To illustrate
+this point, we counted the detection performance of the trained
+models from 300 epochs to 660 epochs and evaluated them
+every five epochs. So, we gain a total of 72 groups of data,
+and then we analyze the frequency distribution histogram of
+them, as shown in Fig. 8. According to Fig. 8, we can find the
+performance of the trained models is significantly improved as
+a whole with BEL. The experimental results in Tab. III also
+verify this point.
+Influence of different resolutions of the feature map. We
+have conducted experiments to explore the influence of using
+the different resolution feature map F , as listed in Tab. V. In
+Tab. V, “1s”, “2s”, and “4s” mean the width and height of
+output feature map F is 1/1, 1/2, and 1/4 of the testing image.
+From Tab. V, we can see that the detection performance will
+decrease along with the resolution of output feature map F
+decreasing, but the detection speed is significantly improved.
+When the resolution of F decreases to “4s”, the detection
+performance decreases dramatically (2.1% in terms of F-
+
+TABLE VI
+E XPERIMENTAL RESULTS ON T OTAL -T EXT FOR DIFFERENT SCALE OF
+INPUT TEST IMAGE .
+Resolution
+Res18 (1s)
+Res18 (1s)
+Res18 (2s)
+Res18 (2s)
+Res18 (2s)
+Res18 (4s)
+Res18 (4s)
+
+Scale
+1024
+800
+1024
+800
+640
+1024
+800
+
+Recall
+83.68
+82.72
+83.27
+81.44
+76.93
+79.55
+77.50
+
+Precision
+89.99
+88.12
+89.04
+88.64
+88.53
+90.38
+90.22
+
+F-measure
+86.72
+85.34
+86.06
+84.89
+82.33
+84.62
+83.38
+
+FPS
+16.0
+20.5
+25.2
+28.2
+33.8
+32.5
+35.3
+
+Res50
+Res50
+Res50
+Res50
+
+1024
+800
+1024
+800
+
+85.29
+81.68
+80.00
+76.81
+
+89.86
+91.31
+88.98
+90.49
+
+87.52
+86.23
+84.25
+83.09
+
+12.0
+16.1
+23.3
+27.2
+
+(1s)
+(1s)
+(4s)
+(4s)
+
+measure with Res18), especially the recall decreases by 4.13%.
+This is because the low resolution of F will cause some small
+text to be lost. Notably, the area of the connected regions for
+generating boundary proposals should be at least the number
+of control points in our method. However, our method with
+Res18 (4s) still achieves real-time detection efficiency (32.5
+FPS) and impressive detection performance (84.62% in terms
+of F-measure), which outperforms the majority of the stateof-the-art methods, e.g., DB [4], FCENet [8], TextRay [9].
+Influence of different scales of testing images. We have
+conducted experiments to explore the influence of different
+scales for testing images. We limit testing images to different
+scales and feed them to the network for processing. The
+detailed experimental results are listed in Tab. VI. From
+Tab. VI, we can find that the performance will degrade along
+with the decrease of the resolution of the testing image, while
+the detection speed is enhanced significantly. Compared with
+the scale 1024, using the scale 800 will bring about 1% to
+1.5% loss of detection performance in terms of F-measure, and
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+10
+
+TABLE VII
+E XPERIMENTAL RESULTS ON T OTAL -T EXT, CTW-1500 AND MSRA-TD500. ”E XT ” MEANS USING THE EXTERNAL DATASET TO PRETRAIN THE
+†
+∗
+MODEL . DENOTES THE END - TO - END SCENE TEXT SPOTTING . DENOTES THE METHOD USING R ES N ET 50 WITH DCN [43] AS A BACKBONE . T HE BEST
+SCORE IS HIGHLIGHTED IN BOLD .
+
+Syn
+Syn
+Syn
+Syn
+MLT
+MLT+
+Syn
+MLT
+Syn
+MLT+
+MLT
+Syn
+Syn
+Syn
+MLT+
+MLT
+Syn
+ArT−
+Syn
+MLT
+MLT
+Syn
+MLT
+Syn
+MLT
+MLT
+Syn
+Syn
+MLT
+Syn
+MLT
+
+R
+76.2
+73.0
+79.7
+75.7
+79.9
+78.0
+80.9
+79.3
+79.9
+82.5
+81.0
+81.8
+83.9
+81.3
+84.9
+85.0
+77.9
+83.2
+80.2
+82.0
+79.8
+82.5
+82.5
+85.7
+85.6
+83.3
+83.2
+79.9
+87.7
+84.65
+85.19
+
+Total-Text
+P
+F
+80.9
+78.5
+85.2
+78.6
+81.4
+80.2
+85.6
+80.3
+81.2
+80.6
+84.0
+80.9
+82.1
+81.5
+87.6
+83.3
+87.6
+83.6
+87.1
+84.7
+89.3
+85.0
+88.8
+85.2
+86.9
+85.4
+87.9
+84.5
+86.5
+85.7
+88.9
+87.0
+83.5
+80.6
+87.5
+85.3
+86.1
+83.1
+88.5
+85.2
+87.4
+83.4
+90.5
+86.3
+89.3
+85.8
+90.7
+88.1
+88.7
+87.1
+88.2
+85.6
+88.9
+86.0
+88.7
+84.1
+90.0
+88.8
+90.27 87.37
+90.67 87.85
+
+FPS
+10.0
+0.4
+3.9
+32.0
+39.6
+3.8
+9.5
+7.1
+12.9
+15.0
+24.2
+28
+24.3
+7.0
+10.3
+10.7
+
+R
+77.8
+79.0
+76.1
+82.8
+79.8
+79.7
+79.8
+76.5
+81.1
+80.2
+81.2
+81.9
+84.1
+83.4
+83.0
+80.4
+85.0
+82.9
+79.8
+82.3
+80.7
+79.9
+83.4
+82.4
+84.2
+82.1
+82.8
+82.5
+83.8
+81.45
+83.60
+
+CTW-1500
+P
+F
+82.7
+80.1
+84.1
+81.5
+78.7
+77.4
+84.5
+83.6
+83.0
+81.4
+84.8
+82.2
+82.8
+81.3
+85.7
+80.8
+86.0
+83.5
+86.9
+83.4
+86.4
+83.7
+87.5
+84.6
+83.7
+83.9
+84.4
+81.4
+85.9
+84.5
+82.8
+81.6
+85.8
+85.4
+83.4
+83.2
+85.3
+82.4
+87.2
+84.7
+85.7
+83.1
+88.3
+83.9
+87.6
+85.5
+88.1
+85.2
+84.3
+84.3
+86.1
+84.1
+87.9
+85.3
+85.3
+83.9
+87.8
+85.8
+87.81 84.51
+86.45 85.00
+
+FPS
+0.38
+3.9
+22.0
+39.8
+4.5
+9.5
+7.3
+11.8
+12.9
+16.3
+32.3
+26
+25.1
+9.1
+12.2
+12.2
+
+R
+70.0
+79
+81.7
+82.1
+76.7
+75.9
+78.2
+79.2
+83.8
+82.3
+77.5
+82.7
+77.8
+83.5
+82.5
+81.1
+83.3
+81.6
+86.9
+80.68
+84.54
+
+MLT
+MLT
+MLT
+
+81.90
+85.29
+85.34
+87.93
+
+89.88
+89.86
+91.81
+92.44
+
+32.5
+12.0
+13.3
+13.2
+
+81.62
+81.12
+83.77
+84.71
+
+87.55
+88.08
+87.30
+88.34
+
+35.3
+14.7
+14.1
+16.5
+
+87.46
+81.27
+85.40
+86.77
+
+Methods
+
+Published
+
+Ext
+
+SegLink [44]
+MCN [45]
+LSAE[33]
+ATTR[5]
+MSR[46]
+CSE[47]
+TextDragon† [26]
+TextField[28]
+PSENet-1s [27]
+SegLink++ [24]
+LOMO[11]
+CRAFT [25]
+DB∗ [4]
+PAN[3]
+TextPerception† [48]
+ContourNet [6]
+ABCNet† [7]
+DRRG [2]
+Boundary† [49]
+TextRay [9]
+TextFuseNet [50]
+Mask TextSpotter v3[51]
+TextMountain[52]
+MOST[21]
+PCR(Res50)[10]
+PCR(DLA34)[10]
+FCENet [8]
+CentripetalText [53]
+FCENet∗ [8]
+Tang et al. [54]
+KPN(832)[30]
+EMA(DLA-34)[55]
+DBNet++(800∗ )[56]
+Wang et al. [57]
+TextPMs(watershed)[42]
+TextBPN[12]
+TextBPN[12]
+
+CVPR’17
+CVPR’18
+CVPR’19
+CVPR’19
+IJCAI’19
+CVPR’19
+ICCV’19
+TIP’19
+CVPR’19
+PR’19
+CVPR’19
+CVPR’19
+AAAI’20
+ICCV’19
+AAAI’20
+CVPR’20
+CVPR’20
+CVPR’20
+AAAI’20
+MM’20
+IJCAI’20
+ECCV’20
+PR’21
+CVPR’21
+CVPR’21
+CVPR’21
+CVPR’21
+NeurIPS’21
+CVPR’21
+CVPR’22
+TNNLS’22
+TIP’22
+TPAMI’22
+TIP’23
+TPAMI’23
+ICCV’21
+ICCV’21
+
+Ours(Res18-4s-1024)
+Ours(Res50-1s-1024)
+Ours(Res50-1s-1024)
+Ours(Res50-1s-1024∗ )
+
+-
+
+85.70
+87.52
+88.46
+90.13
+
+improve the detection speed by about 4 to 5 FPS. When the
+scale of the testing image decreases to 800 with Res18 (4s), the
+detection speed of our method achieves real-time speed (35.3
+FPS) while the performance (83.38% in terms of F-measure)
+is still competitive against other state-of-the-art methods [8],
+[10]. Note that the performance of Res50 (4s) is slightly lower
+than Res18 (4s), which may be because we use a larger batch
+size to train Res18 (4s) on a single GPU.
+D. Comparisons with State-of-the-art Methods
+We compare our proposed method with other methods on
+five standard benchmarks, including three benchmarks for
+curved text (Total-Text, CTW-1500, and ICDAR-ArT) and two
+multi-language and multi-oriented benchmarks for long text
+lines (MSRA-TD500 and ICDAR-MLT17).
+Total-Text. During testing, we set both sides of the image in
+the range of (640, 1024) while keeping its aspect ratio. The
+threshold thd and ths are set to 0.325 and 0.85, respectively.
+The quantitative results are listed in Tab. VII. From Tab. VII,
+
+84.48
+84.46
+85.50
+86.49
+
+MSRA-TD500
+P
+F
+86.0
+77.0
+88
+83
+84.2
+82.9
+85.2
+83.6
+87.4
+81.7
+87.4
+81.3
+88.2
+82.9
+91.5
+84.9
+84.4
+84.1
+88.1
+85.1
+90.7
+83.5
+90.4
+86.4
+87.6
+82.4
+90.8
+87.0
+90.0
+86.1
+88.7.5 84.7
+91.5
+87.2
+89.3
+85.3
+91.0
+88.9
+85.40 82.97
+86.62 85.57
+92.38
+88.25
+89.23
+93.69
+
+89.85
+84.62
+87.27
+90.10
+
+FPS
+8.9
+5.2
+8.6
+32.0
+30.2
+34.8
+24.2
+29
+25.4
+10.6
+12.7
+12.3
+38.5
+15.7
+15.2
+15.3
+
+we can find that our method (“Res50-1s-1024”) achieves
+87.52% in terms of F-measure without any pre-training, and
+88.46% in terms of F-measure when pre-trained on MLT17.
+In addition, with a lightweight backbone (“Res18-4s”), our
+method achieves a real-time detection speed (32.5 FPS) and
+comparable performance against PCR (DLA34) [10] (85.70%
+vs. 85.2% F-measure) and FCENet∗ [8] (85.70% vs. 85.8%
+F-measure). When using ResNet-50 with DCN [43] as a
+backbone like DB∗ [4] and FCENet∗ [8], our method achieves
+top performance (90.13% F-measure) and outperforms all the
+state-of-the-art methods with a great margin. For example, our
+method (“Res50-1s-1024∗ ”) outperforms the FCENet∗ [8] by
+4.33% in terms of F-measure, and outperforms the DB∗ [4]
+by 5.43% in terms of F-measure. Qualitative visible results are
+shown in Fig. 9 (a) and (b).
+CTW-1500. During testing, we set both sides of the image in
+the range of (640, 1024) while keeping its aspect ratio. The
+threshold thd and ths are set to 0.375 and 0.8, respectively.
+Representative visible results are shown in Fig. 9 (c) and (d),
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+(a) GT
+
+11
+
+(b) TextRay
+
+(c) ABCNet
+
+(d) FCENet
+
+(e) Ours
+
+Fig. 10. Qualitative comparisons with TextRay [9], ABCNet [7], and FCENet [8] on selected challenging samples from CTW-1500. The images (a)-(d) are
+borrowed from FCENet [8].
+TABLE VIII
+C OMPARISONS WITH RELATED WORKS ON ICDAR-A RT. S OME
+EXPERIMENTAL RESULT ARE FROM [10]
+Methods
+
+Published
+
+Ext
+
+R
+
+P
+
+F
+
+TextRay(Res50) [9]
+PCR(DLA-34) [10]
+PCR(DLA-34) [10]
+EMA(DLA-34)[55]
+Wang et al. [57]
+
+MM’20
+CVPR’21
+CVPR’21
+TIP’22
+TIP’23
+
+✓
+×
+✓
+✓
+×
+
+58.60
+65.0
+66.1
+68.7
+60.6
+
+75.97
+83.6
+84.0
+80.8
+78.5
+
+66.17
+73.1
+74.0
+74.3
+68.4
+
+Ours(Res50-1s)
+Ours(Res50-1s∗ )
+
+-
+
+✓
+✓
+
+71.07
+77.05
+
+81.14
+84.48
+
+75.77
+80.59
+
+which indicate our method precisely detects boundaries of the
+long curved text. The quantitative results are listed in Tab. VII.
+Compared with the state-of-the-art methods [4], [3], [6], our
+approach (“Res50-1s-1024∗ ”) achieves promising performance
+of both Recall (84.71%) and F-measure (86.49%). Specifically,
+our method greatly outperforms TextField [28] and DB [4]
+by 5.09% and 3.09% in terms of F-measure, respectively.
+When equipped with a lightweight backbone (“Res18-4s”), our
+method achieves a competitive detection speed and improved
+performance (84.48% F-measure, 34.8 FPS) against DB [4]
+(83.4% F-measure, 22.0 FPS) and PAN [3] (83.7% F-measure,
+39.8 FPS). Notably, the detection efficiency has been slightly
+improved when ResNet-50 with DCN is used as the backbone.
+It’s because the quality of prior information (i.e., distance field,
+classification map) is improved, resulting in less noise and
+false detection, which will improve the detection speed.
+MSRA-TD500. Due to a small amount of training data, we
+train the model on MSRA-TD500 for 1200 epochs. During
+testing, we set both sides of the image in the range of (640,
+960) while keeping its aspect ratio. The threshold thd and ths
+are set to 0.35 and 0.9, respectively. The quantitative comparisons are listed in Tab. VII. According to Tab. VII, our method
+successfully detects long text lines of arbitrary orientations and
+
+TABLE IX
+E XPERIMENTAL RESULTS ON ICDAR-MLT17. ∗ DENOTES THE METHOD
+USING R ES N ET 50 WITH DCN [43] AS A BACKBONE . H ERE , THE ”E XT ”
+MEANS USING THE S YNTH T EXT FOR PRE - TRAINING
+Methods
+
+Published
+
+Ext
+
+R
+
+P
+
+F
+
+Ma et al. [13]
+He et al. [58]
+Border [59]
+Corner.[60]
+FOTS[61]
+DRRG [2]
+LOMO[11]
+SAST [62]
+SPCNet [63]
+PSENet-1s [27]
+DB-Res18∗ [4]
+DB-Res50∗ [4]
+
+TMM’18
+TIP’18
+ECCV’18
+CVPR’18
+CVPR’18
+CVPR’20
+CVPR’19
+MM’19
+AAAI’19
+CVPR’19
+AAAI’20
+AAAI’20
+
+✓
+✓
+✓
+✓
+✓
+✓
+✓
+✓
+✓
+✓
+✓
+✓
+
+55.50
+57.9
+60.6
+55.6
+57.51
+61.04
+60.6
+67.56
+66.9
+68.21
+63.8
+67.9
+
+71.17
+76.7
+73.9
+83.8
+80.95
+74.99
+78.8
+70.00
+73.4
+73.77
+81.9
+83.1
+
+62.37
+66.0
+66.6
+66.8
+67.25
+67.31
+68.5
+68.76
+70.0
+70.88
+71.7
+74.7
+
+Ours(Res50-1s)
+Ours(Res50-1s∗ )
+
+-
+
+×
+✓
+
+65.67
+72.10
+
+80.49
+83.74
+
+72.33
+77.48
+
+sizes. When equipped with a lightweight backbone (“Res184s”), our method achieves 89.85% in terms of F-measure
+and 38.5 FPS, which outperforms other state-of-the-art methods, such as DB [4] (84.9% F-measure, 32 FPS), PAN [3]
+(84.1% F-measure, 30.2 FPS), etc. When using ResNet-50
+with DCN [43] as a backbone, our method (“Res50-1s1024∗ ”) achieves the promising performance (93.69% Precision, 90.10% F-measure).
+ICDAR-ArT. To demonstrate the generalization ability of
+the proposed method, we test our model on the ICDAR-ArT
+dataset, containing a lot of multi-lingual curved text instances
+from the complex scene. During testing, we set both sides
+of the image in the range of (960, 2880) while keeping its
+aspect ratio. The threshold thd and ths are set to 0.4 and 0.8,
+respectively. As listed in Tab. VIII, our method can boost the
+F-measure from 74.0% to 80.59%, compared with the recent
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+12
+
+such as object occlusion in Fig. 11 (a) (d) and (e), large
+character spacing in Fig. 11 (a) (b) and (c). These cases are
+still very challenging and nontrivial in the paradigm of text
+detection. Moreover, there are some “false detections” caused
+by unreasonable or missing annotations, as shown in Fig. 11
+(e) and (f).
+(a)
+
+(b)
+
+V. C ONCLUSION
+
+(c)
+
+(d)
+
+In this paper, we present a comprehensive coarse-to-fine
+framework based on boundary learning for arbitrary shape
+text detection. Our approach can efficiently and accurately
+locate text boundaries without complex post-processing. The
+proposed framework comprises a feature extraction backbone,
+a boundary proposal module, and an iteratively optimized
+boundary transformer module. Our method explicitly models
+the text boundary using an innovative iterative boundary
+transformer in a coarse-to-fine manner, which enables us to
+directly obtain accurate text boundaries and eliminate the
+need for complex post-processing. Our experimental results
+on publicly available datasets demonstrate the state-of-the-art
+performance and efficiency of our method. In the future, we
+plan to develop a text spotting framework based on our current
+work for arbitrary shape text.
+
+(e)
+
+(f)
+
+Fig. 11. Some visual results of failure cases. Green contours: ground truths;
+red contours: detections of our methods. Fig. (a-b) are selected from TotalText, and Fig. (c-f) are selected from CTW-1500.
+
+state-of-the-art method PCR [10]. Specifically, our method
+(“Res50-1s∗ ”) outperforms PCR [10] by 6.59% in terms of
+F-measure and by 10.95% in terms of Recall, respectively.
+Fig. 9 (c) shows the qualitative results. Fig. 10 (b) and (e)
+compare the detection results of TextRay [9] and our method,
+respectively.
+ICDAR-MLT17. During testing, we set both sides of the
+image in the range of (960, 2048) while keeping its aspect
+ratio. The threshold thd and ths are set to 0.5 and 0.85, respectively. As listed in Tab. IX, our method achieves impressive
+performance (77.48% in the terms of F-measure). Specifically,
+our method (“Res50-1s∗ ”) outperforms DB-Res50∗ [10] by
+2.78% in terms of F-measure and by 4.2% in terms of Recall
+, respectively. Our method also significantly outperforms other
+state-of-the-art methods, such as LOMO [11], SAST [62],
+SPCNet [63], PSENet [27].
+Visual Comparison. As shown in Fig. 10, we give a more
+intuitive comparison between our method and the state-ofthe-art methods, including TextRay [9], ABCNet [7], and
+FCENet [8]. Compared with other contour-based methods (i.e.,
+TextRay [9], ABCNet [7], and FCENet [8], our method can
+generate more accurate text boundaries for explicitly modeling
+irregular text instances. Fig. 10 shows the effectiveness of our
+method for highly-curved text detection.
+E. Weakness
+Some failure cases are shown in Fig. 11. Although our
+method achieves superior performance, there is still a chance
+of failure cases due to the high complexity of scene images,
+
+R EFERENCES
+[1] S. Long, J. Ruan, W. Zhang, X. He, W. Wu, and C. Yao, “Textsnake: A
+flexible representation for detecting text of arbitrary shapes,” in ECCV,
+2018, pp. 19–35.
+[2] S.-X. Zhang, X. Zhu, J.-B. Hou, C. Liu, C. Yang, H. Wang, and X.-C.
+Yin, “Deep relational reasoning graph network for arbitrary shape text
+detection,” in CVPR, 2020, pp. 9699–9708.
+[3] W. Wang, E. Xie, X. Song, Y. Zang, W. Wang, T. Lu, G. Yu, and
+C. Shen, “Efficient and accurate arbitrary-shaped text detection with
+pixel aggregation network,” in ICCV, 2019, pp. 8439–8448.
+[4] M. Liao, Z. Wan, C. Yao, K. Chen, and X. Bai, “Real-time scene text
+detection with differentiable binarization,” in AAAI, 2020, pp. 11 474–
+11 481.
+[5] X. Wang, Y. Jiang, Z. Luo, C.-L. Liu, H. Choi, and S. Kim, “Arbitrary
+shape scene text detection with adaptive text region representation,” in
+CVPR, 2019, pp. 6449–6458.
+[6] Y. Wang, H. Xie, Z.-J. Zha, M. Xing, Z. Fu, and Y. Zhang, “Contournet: Taking a further step toward accurate arbitrary-shaped scene text
+detection,” in CVPR, 2020, pp. 11 753–11 762.
+[7] Y. Liu, H. Chen, C. Shen, T. He, L. Jin, and L. Wang, “Abcnet: Realtime scene text spotting with adaptive bezier-curve network,” in CVPR,
+2020, pp. 9806–9815.
+[8] Y. Zhu, J. Chen, L. Liang, Z. Kuang, L. Jin, and W. Zhang, “Fourier
+contour embedding for arbitrary-shaped text detection,” in CVPR, 2021,
+pp. 3123–3131.
+[9] F. Wang, Y. Chen, F. Wu, and X. Li, “Textray: Contour-based geometric
+modeling for arbitrary-shaped scene text detection,” in ACM-MM, 2020,
+pp. 111–119.
+[10] P. Dai, S. Zhang, H. Zhang, and X. Cao, “Progressive contour regression
+for arbitrary-shape scene text detection,” in CVPR, 2021, pp. 7393–7402.
+[11] C. Zhang, B. Liang, Z. Huang, M. En, J. Han, E. Ding, and X. Ding,
+“Look more than once: An accurate detector for text of arbitrary shapes,”
+in CVPR, 2019, pp. 10 552–10 561.
+[12] S.-X. Zhang, X. Zhu, C. Yang, H. Wang, and X.-C. Yin, “Adaptive
+boundary proposal network for arbitrary shape text detection,” in ICCV,
+2021, pp. 1305–1314.
+[13] J. Ma, W. Shao, H. Ye, L. Wang, H. Wang, Y. Zheng, and X. Xue,
+“Arbitrary-oriented scene text detection via rotation proposals,” IEEE
+Trans. Multimedia, vol. 20, no. 11, pp. 3111–3122, 2018.
+[14] M. Liao, B. Shi, and X. Bai, “Textboxes++: A single-shot oriented scene
+text detector,” IEEE Trans.Image Processing, vol. 27, no. 8, pp. 3676–
+3690, 2018.
+
+JOURNAL OF LATEX CLASS FILES, VOL. 14, NO. 8, AUGUST 2023
+
+[15] M. Liao, Z. Zhu, B. Shi, G. Xia, and X. Bai, “Rotation-sensitive
+regression for oriented scene text detection,” in CVPR, 2018, pp. 5909–
+5918.
+[16] X. Zhou, C.Yao, H. Wen, Y. Wang, S. Zhou, W. He, and J. Liang,
+“EAST: An efficient and accurate scene text detector,” in CVPR, 2017,
+pp. 2642–2651.
+[17] J. Hou, X. Zhu, C. Liu, K. Sheng, L. Wu, H. Wang, and X. Yin, “HAM:
+hidden anchor mechanism for scene text detection,” IEEE Trans. Image
+Process., vol. 29, pp. 7904–7916, 2020.
+[18] X. Zhu, Z. Li, J. Lou, and Q. Shen, “Video super-resolution based on
+a spatio-temporal matching network,” Pattern Recognition, vol. 110, p.
+107619, 2021.
+[19] S.-X. Zhang, X. Zhu, J. Hou, and X. Yin, “Graph fusion network for
+multi-oriented object detection,” Appl. Intell., vol. 53, no. 2, pp. 2280–
+2294, 2023.
+[20] M. Liao, B. Shi, X. Bai, X. Wang, and W. Liu, “Textboxes: A fast
+text detector with a single deep neural network,” in AAAI, 2017, pp.
+4161–4167.
+[21] M. He, M. Liao, Z. Yang, H. Zhong, J. Tang, W. Cheng, C. Yao,
+Y. Wang, and X. Bai, “MOST: A multi-oriented scene text detector
+with localization refinement,” in CVPR, 2021, pp. 8813–8822.
+[22] W. He, X.-Y. Zhang, F. Yin, and C.-L. Liu, “Deep direct regression for
+multi-oriented scene text detection,” in ICCV, 2017, pp. 745–753.
+[23] X. Yin, W. Pei, J. Zhang, and H. Hao, “Multi-orientation scene text
+detection with adaptive clustering,” IEEE Trans. Pattern Anal. Mach.
+Intell., vol. 37, no. 9, pp. 1930–1937, 2015.
+[24] J. Tang, Z. Yang, Y. Wang, Q. Zheng, Y. Xu, and X. Bai, “Seglink++:
+Detecting dense and arbitrary-shaped scene text by instance-aware
+component grouping,” Pattern Recognition, vol. 96, 2019.
+[25] Y. Baek, B. Lee, D. Han, S. Yun, and H. Lee, “Character region
+awareness for text detection,” in CVPR, 2019, pp. 9365–9374.
+[26] W. Feng, W. He, F. Yin, X.-Y. Zhang, and C.-L. Liu, “Textdragon: An
+end-to-end framework for arbitrary shaped text spotting,” in ICCV, 2019,
+pp. 9075–9084.
+[27] W. Wang, E. Xie, X. Li, W. Hou, T. Lu, G. Yu, and S. Shao, “Shape
+robust text detection with progressive scale expansion network,” in
+CVPR, 2019, pp. 9336–9345.
+[28] Y. Xu, Y. Wang, W. Zhou, Y. Wang, Z. Yang, and X. Bai, “Textfield:
+Learning a deep direction field for irregular scene text detection,” IEEE
+Trans. Image Processing, vol. 28, no. 11, pp. 5566–5579, 2019.
+[29] P. Lyu, M. Liao, C. Yao, W. Wu, and X. Bai, “Mask TextSpotter: An endto-end trainable neural network for spotting text with arbitrary shapes,”
+in ECCV, 2018, pp. 71–88.
+[30] S.-X. Zhang, X. Zhu, J.-B. Hou, C. Yang, and X.-C. Yin, “Kernel
+proposal network for arbitrary shape text detection,” IEEE transactions
+on neural networks and learning systems, vol. PP, 2022.
+[31] J.-B. Hou, X. Zhu, C. Liu, C. Yang, L.-H. Wu, H. Wang, and X.-C. Yin,
+“Detecting text in scene and traffic guide panels with attention anchor
+mechanism,” IEEE Transactions on Intelligent Transportation Systems,
+vol. 22, no. 11, pp. 6890–6899, 2020.
+[32] X. Zhu, Z. Li, X. Zhang, C. Li, Y. Liu, and Z. Xue, “Residual invertible
+spatio-temporal network for video super-resolution,” in AAAI, 2019, pp.
+5981–5988.
+[33] Z. Tian, M. Shu, P. Lyu, R. Li, C. Zhou, X. Shen, and J. Jia, “Learning
+shape-aware embedding for scene text detection,” in CVPR, 2019, pp.
+4234–4243.
+[34] T. Lin, P. Dollár, R. B. Girshick, K. He, B. Hariharan, and S. J. Belongie,
+“Feature pyramid networks for object detection,” in CVPR, 2017, pp.
+936–944.
+[35] J. Wan, Y. Liu, D. Wei, X. Bai, and Y. Xu, “Super-bpd: Super boundaryto-pixel direction for fast image segmentation,” in CVPR. IEEE, 2020,
+pp. 9250–9259.
+[36] J. Wang and K. L. Chan, “Active contour with a tangential component,”
+J. Math. Imaging Vis., vol. 51, no. 2, pp. 229–247, 2015.
+[37] A. Shrivastava, A. Gupta, and R. B. Girshick, “Training region-based
+object detectors with online hard example mining,” in CVPR, 2016, pp.
+761–769.
+[38] H. Ling, J. Gao, A. Kar, W. Chen, and S. Fidler, “Fast interactive object
+annotation with curve-gcn,” in CVPR, 2019, pp. 5257–5266.
+[39] K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image
+recognition,” in CVPR, 2016, pp. 770–778.
+[40] D. P. Kingma and J. Ba, “Adam: A method for stochastic optimization,”
+in ICLR, 2015.
+[41] S. Peng, W. Jiang, H. Pi, X. Li, H. Bao, and X. Zhou, “Deep snake
+for real-time instance segmentation,” in CVPR. IEEE, 2020, pp. 8530–
+8539.
+
+13
+
+[42] S.-X. Zhang, X. Zhu, L. Chen, J. Hou, and X. Yin, “Arbitrary shape text
+detection via segmentation with probability maps,” IEEE Trans. Pattern
+Anal. Mach. Intell., vol. 45, no. 3, pp. 2736–2750, 2023.
+[43] X. Zhu, H. Hu, S. Lin, and J. Dai, “Deformable convnets V2: more
+deformable, better results,” in CVPR, 2019, pp. 9308–9316.
+[44] B. Shi, X. Bai, and S. J. Belongie, “Detecting oriented text in natural
+images by linking segments,” in CVPR, 2017, pp. 3482–3490.
+[45] Z. Liu, G. Lin, S.Yang, J. Feng, W. Lin, and W. Ling Goh, “Learning
+markov clustering networks for scene text detection,” in CVPR, 2018,
+pp. 6936–6944.
+[46] C. Xue, S. Lu, and W. Zhang, “MSR: multi-scale shape regression for
+scene text detection,” in IJCAI, 2019, pp. 989–995.
+[47] Z. Liu, G. Lin, S. Yang, F. Liu, W. Lin, and W. L. Goh, “Towards robust
+curve text detection with conditional spatial expansion,” in CVPR, 2019,
+pp. 7269–7278.
+[48] L. Qiao, S. Tang, Z. Cheng, Y. Xu, Y. Niu, S. Pu, and F. Wu, “Text
+perceptron: Towards end-to-end arbitrary-shaped text spotting,” in AAAI,
+2020, pp. 11 899–11 907.
+[49] H. Wang, P. Lu, H. Zhang, M. Yang, X. Bai, Y. Xu, M. He, Y. Wang,
+and W. Liu, “All you need is boundary: Toward arbitrary-shaped text
+spotting,” in AAAI, 2020, pp. 12 160–12 167.
+[50] J. Ye, Z. Chen, J. Liu, and B. Du, “Textfusenet: Scene text detection
+with richer fused features,” in IJCAI-20, 2020, pp. 516–522.
+[51] M. Liao, G. Pang, J. Huang, T. Hassner, and X. Bai, “Mask textspotter
+v3: Segmentation proposal network for robust scene text spotting,” in
+ECCV, vol. 12356, 2020, pp. 706–722.
+[52] Y. Zhu and J. Du, “Textmountain: Accurate scene text detection via
+instance segmentation,” Pattern Recognit., vol. 110, p. 107336, 2021.
+[53] T. Sheng, J. Chen, and Z. Lian, “Centripetaltext: An efficient text
+instance representation for scene text detection,” in NeurIPS, 2021, pp.
+335–346.
+[54] J. Tang, W. Zhang, H. Liu, M. Yang, B. Jiang, G. Hu, and X. Bai, “Few
+could be better than all: Feature sampling and grouping for scene text
+detection,” in CVPR. IEEE, 2022, pp. 4553–4562.
+[55] M. Zhao, W. Feng, F. Yin, X. Zhang, and C. Liu, “Mixed-supervised
+scene text detection with expectation-maximization algorithm,” IEEE
+Trans. Image Process., vol. 31, pp. 5513–5528, 2022.
+[56] M. Liao, Z. Zou, Z. Wan, C. Yao, and X. Bai, “Real-time scene text
+detection with differentiable binarization and adaptive scale fusion,”
+IEEE Trans. Pattern Anal. Mach. Intell., 2022.
+[57] F. Wang, X. Xu, Y. Chen, and X. Li, “Fuzzy semantics for arbitraryshaped scene text detection,” IEEE Trans. Image Process., vol. 32, pp.
+1–12, 2023.
+[58] W. He, X. Zhang, F. Yin, and C. Liu, “Multi-oriented and multilingual scene text detection with direct regression,” IEEE Trans. Image
+Processing, vol. 27, no. 11, pp. 5406–5419, 2018.
+[59] C. Xue, S. Lu, and F. Zhan, “Accurate scene text detection through
+border semantics awareness and bootstrapping,” in ECCV, 2018, pp.
+370–387.
+[60] P. Lyu, C. Yao, W. Wu, S. Yan, and X. Bai, “Multi-oriented scene text
+detection via corner localization and region segmentation,” in CVPR,
+2018, pp. 7553–7563.
+[61] X. Liu, D. Liang, S. Yan, D. Chen, Y. Qiao, and J. Yan, “FOTS: Fast
+oriented text spotting with a unified network,” in CVPR, 2018, pp. 5676–
+5685.
+[62] P. Wang, C. Zhang, F. Qi, Z. Huang, M. En, J. Han, J. Liu, E. Ding, and
+G. Shi, “A single-shot arbitrarily-shaped text detector based on context
+attended multi-task learning,” in ACM-MM, 2019, pp. 1277–1285.
+[63] E. Xie, Y. Zang, S. Shao, G. Yu, C. Yao, and G. Li, “Scene text detection
+with supervised pyramid context network,” in AAAI, 2019, pp. 9038–
+9045.
+
+
